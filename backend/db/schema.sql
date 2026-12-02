@@ -133,3 +133,4 @@ ALTER TABLE audio_assets ADD COLUMN IF NOT EXISTS content_hash text;
 ALTER TABLE audio_assets ADD COLUMN IF NOT EXISTS meta jsonb;
 CREATE INDEX IF NOT EXISTS idx_audio_scene ON audio_assets(scene_id);
 CREATE INDEX IF NOT EXISTS idx_renders_project ON video_renders(project_id, version);
+ALTER TABLE video_renders ADD COLUMN IF NOT EXISTS meta jsonb;

@@ -1,10 +1,11 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { z } from 'zod';
 import { AuthedRequest, requireAuth } from '../auth/middleware';
 import { query } from '../db';
 import { HttpError, wrap } from '../http';
 import { requestRevision } from '../orchestrator/orchestrator';
 import { presignGet } from '../storage';
+import { saveMusic } from './store';
 
 const uuid = z.string().uuid();
 async function ownProject(id: unknown, userId: string) {
@@ -57,9 +58,10 @@ export const videoRouter = Router();
 videoRouter.use(requireAuth);
 videoRouter.get('/renders', wrap(async (req: AuthedRequest, res) => {
   const pid = await ownProject(req.query.project_id, req.user!.id);
-  const rows = await query('SELECT id,version,status,storage_key,thumbnail_key,width,height,fps,duration_ms,error,created_at FROM video_renders WHERE project_id=$1 ORDER BY version DESC', [pid]);
+  const rows = await query('SELECT id,version,status,storage_key,thumbnail_key,width,height,fps,duration_ms,error,meta,created_at FROM video_renders WHERE project_id=$1 ORDER BY version DESC', [pid]);
   res.json(await Promise.all(rows.map(async ({ storage_key, thumbnail_key, ...r }: any) => ({
-    ...r, url: storage_key ? await presignGet(storage_key) : null, thumbnail_url: thumbnail_key ? await presignGet(thumbnail_key) : null }))));
+    ...r, url: storage_key ? await presignGet(storage_key) : null, thumbnail_url: thumbnail_key ? await presignGet(thumbnail_key) : null,
+    srt_url: r.meta?.srt_key ? await presignGet(r.meta.srt_key) : null }))));
 }));
 videoRouter.get('/status', wrap(async (req: AuthedRequest, res) => {
   const pid = await ownProject(req.query.project_id, req.user!.id);
@@ -73,4 +75,23 @@ videoRouter.post('/render', wrap(async (req: AuthedRequest, res) => {
   const pid = await ownProject(req.body?.project_id, req.user!.id);
   await requestRevision(pid, 'render', 'Manual re-render requested', req.user!.id);
   res.status(202).json({ rendering: true });
+}));
+
+/** Background music: raw audio body (Content-Type audio/*), licence declared by the user. Re-render to apply. */
+videoRouter.put('/music', express.raw({ type: 'audio/*', limit: '30mb' }), wrap(async (req: AuthedRequest, res) => {
+  const pid = await ownProject(req.query.project_id, req.user!.id);
+  const license = z.string().min(3).max(300).parse(req.query.license);
+  const body = req.body as Buffer;
+  if (!Buffer.isBuffer(body) || body.length < 1000) throw new HttpError(400, 'Send the audio file as the raw request body (Content-Type audio/*)');
+  res.status(201).json(await saveMusic({ projectId: pid, bytes: body, license }));
+}));
+videoRouter.get('/music', wrap(async (req: AuthedRequest, res) => {
+  const pid = await ownProject(req.query.project_id, req.user!.id);
+  const [m] = await query(`SELECT id,duration_ms,license,created_at FROM audio_assets WHERE project_id=$1 AND kind='music' ORDER BY created_at DESC LIMIT 1`, [pid]);
+  res.json(m ?? null);
+}));
+videoRouter.delete('/music', wrap(async (req: AuthedRequest, res) => {
+  const pid = await ownProject(req.query.project_id, req.user!.id);
+  await query(`DELETE FROM audio_assets WHERE project_id=$1 AND kind='music'`, [pid]);
+  res.status(204).end();
 }));

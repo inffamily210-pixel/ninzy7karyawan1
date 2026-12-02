@@ -1,6 +1,8 @@
 import { randomUUID } from 'crypto';
 import { config } from '../config';
 import { query } from '../db';
+import { HttpError } from '../http';
+import { probeDurationMs } from '../media/probe';
 import { extFor, sniffMime } from '../media/sniff';
 import { GeneratedMedia } from '../media/types';
 import { NonRetryableError } from '../orchestrator/handlers';
@@ -48,4 +50,17 @@ export async function saveAudio(a: { projectId: string; sceneId: string; provide
     [id, a.projectId, a.sceneId, a.provider, key, a.durationMs,
      `AI-generated voice by ${a.provider}/${a.model}. Provider terms apply (check your plan permits commercial use).`, a.hash, JSON.stringify({ model: a.model, mime, ...a.meta })]);
   return { id, storage_key: key };
+}
+
+/** User-supplied background music. The user must declare the licence; nothing is generated or fetched. */
+export async function saveMusic(a: { projectId: string; bytes: Buffer; license: string }) {
+  const mime = sniffMime(a.bytes);
+  if (!mime || !mime.startsWith('audio/')) throw new HttpError(400, 'Not a valid mp3, wav or ogg file');
+  const durationMs = await probeDurationMs(a.bytes, mime);
+  const id = randomUUID();
+  const key = `projects/${a.projectId}/music/${id}.${extFor(mime)}`;
+  await putObject(key, a.bytes, mime);
+  await query(`INSERT INTO audio_assets(id,project_id,kind,provider,storage_key,duration_ms,license,meta) VALUES($1,$2,'music','user-upload',$3,$4,$5,$6)`,
+    [id, a.projectId, key, durationMs, `User-declared: ${a.license}`, JSON.stringify({ mime, bytes: a.bytes.length })]);
+  return { id, duration_ms: durationMs };
 }

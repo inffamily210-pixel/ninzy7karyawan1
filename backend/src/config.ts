@@ -38,6 +38,10 @@ const schema = z.object({
   ELEVENLABS_VOICE_ID: z.string().optional(),
   MAX_AUDIO_PER_PROJECT: z.coerce.number().default(60),
   MAX_RENDER_RESOLUTION: z.enum(['720p', '1080p', '4k']).default('1080p'),
+  FFMPEG_PATH: z.string().default('ffmpeg'),
+  FFPROBE_PATH: z.string().default('ffprobe'),
+  LOUDNESS_TARGET_LUFS: z.coerce.number().default(-14),
+  MUSIC_VOLUME: z.coerce.number().min(0.02).max(1).default(0.25),
   REMOTION_ENTRY: z.string().optional(),
   REMOTION_CONCURRENCY: z.coerce.number().optional(),
 });

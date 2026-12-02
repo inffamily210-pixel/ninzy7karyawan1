@@ -22,6 +22,8 @@ npm test   # in backend
 
 - Phase 6: TTS adapters (OpenAI, ElevenLabs; English + Indonesian; speed/tone), voice step with REAL audio durations (scene length = measured narration + pause), proportional subtitle cues, pure timeline builder, Remotion project (camera moves, transitions, animated subtitles, title, progress bar) and a render step that outputs a playable MP4 with voiceover, video preview page
 
+- Phase 7: FFmpeg post-processing of the Remotion master: two-pass loudness normalisation (-14 LUFS), optional user-supplied music looped + ducked under the voice, video stream copied without re-encoding when it already conforms (re-encoded to H.264/yuv420p otherwise), faststart MP4, SRT sidecar, and automatic validation of the final file (codec, size, duration, audio present, no clipping)
+
 ### AI provider
 Set `ANTHROPIC_API_KEY` in `.env` (costs money; web search must be enabled for your Anthropic org). Any OpenAI-compatible API also works (`LLM_PROVIDER=openai-compatible`, plus `LLM_MODEL_OVERRIDE`), but it has no web search so research is flagged UNVERIFIED.
 
@@ -30,7 +32,7 @@ Set `ANTHROPIC_API_KEY` in `.env` (costs money; web search must be enabled for y
 Without DRY_RUN, steps without a handler fail with "No handler registered" until Phases 5-8: failures are never faked.
 
 ## Roadmap
-7 FFmpeg · 8 QC ·
+8 QC ·
 9 TikTok · 10 Android + approvals · 11 Analytics/notifications · 12 Deploy
 
 ## Phase 5 notes
@@ -44,3 +46,11 @@ Without DRY_RUN, steps without a handler fail with "No handler registered" until
 - Render time scales with duration, resolution and fps; the render step has a 45 min timeout and a heartbeat. `MAX_RENDER_RESOLUTION` refuses projects above what the server can handle.
 - Subtitle timing is proportional to the real audio length, not forced alignment. Phase 7 adds FFmpeg (loudness normalisation, final encode); music mixing needs a licensed track and is not generated.
 - Preview the composition visually: `cd remotion && npm run studio`.
+
+## Phase 7 notes
+- Install FFmpeg (>= 4.4, needed for `amix normalize`) and ffprobe on the worker, or set `FFMPEG_PATH` / `FFPROBE_PATH`.
+- The FFmpeg stage was exercised for real against generated media (quiet voice -48 -> -14 LUFS, music mix, re-encode path, silent-audio refusal, missing binary). The Remotion render itself still needs a first run on your machine.
+- Hard failures (no audio, wrong size/duration, silent audio, true peak above -0.5 dBTP) fail the render and trigger the normal retry/backoff. Loudness drift and platform-limit issues are recorded as warnings in the render metadata for QC (Phase 8).
+- Platform limits in `ffmpeg/parse.ts` are starting values: verify them against TikTok's current docs (Phase 9 re-checks).
+- Music is only ever user-uploaded with a declared licence; the declaration is stored with the render.
+- Subtitles are burned in by Remotion; the `.srt` sidecar comes from the same cues (proportional timing, not forced alignment).
